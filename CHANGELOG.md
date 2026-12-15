@@ -6,6 +6,10 @@ New texts are in English only until translations catch up.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-15
+
+Up-to-date dependencies with security fixes.
+
 ### Security
 
 - Updated dependencies, including fixes for the serde_json and url advisories (RUSTSEC-2026-0649, -0650, -0659, -0592). EbbRise no longer depends on chrono directly (RUSTSEC-2026-0543).
@@ -117,6 +121,7 @@ New features from Workrave, written from a clean-room spec. All but statistics a
 
 First release of EbbRise: break reminders for Windows 10 and 11, a native Rust and Slint port of Stretchly. Stretchly settings are imported on the first start.
 
+[0.7.2]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.2
 [0.7.1]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.1
 [0.7.0]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.0
 [0.6.0]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.6.0
