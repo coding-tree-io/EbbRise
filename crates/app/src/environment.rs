@@ -22,7 +22,7 @@ impl Environment for Windows {
 
     fn until_morning(&self, settings: &Settings) -> Option<i64> {
         until_morning(
-            &jiff::Zoned::now(),
+            &jiff::ZonedDateTime::now(),
             &settings.morning_hour,
             settings.pos_latitude,
             settings.pos_longitude,
@@ -32,7 +32,7 @@ impl Environment for Windows {
     fn day(&self) -> String {
         use jiff::ToSpan;
         // Civil time, so the day still starts at 04:00 on a daylight-saving change.
-        jiff::Zoned::now()
+        jiff::ZonedDateTime::now()
             .datetime()
             .checked_sub(4.hours())
             .map(|time| time.date().to_string())
@@ -45,7 +45,7 @@ impl Environment for Windows {
 
     fn until_day_boundary(&self) -> i64 {
         use jiff::ToSpan;
-        let now = jiff::Zoned::now();
+        let now = jiff::ZonedDateTime::now();
         let boundary = now
             .with()
             .hour(4)

@@ -14,9 +14,8 @@ publish = false
 
 [dependencies]
 settings = { path = "../settings" }
-jiff = "=0.2.41"
+jiff = "=1.1.1"
 sunrise = "=3.0.0"
-chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

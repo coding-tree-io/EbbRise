@@ -1,5 +1,5 @@
 use crate::MorningHour;
-use jiff::{ToSpan, Zoned};
+use jiff::{ToSpan, ZonedDateTime};
 use sunrise::{Coordinates, SolarDay, SolarEvent};
 
 /// Milliseconds from `now` until the next morning (upstream `untilMorning.js`).
@@ -8,7 +8,7 @@ use sunrise::{Coordinates, SolarDay, SolarEvent};
 /// longitude, in degrees, are used only for sunrise. Returns `None` when the time cannot be
 /// computed, such as an hour outside 0–23 or no sunrise at that place.
 pub fn until_morning(
-    now: &Zoned,
+    now: &ZonedDateTime,
     morning: &MorningHour,
     latitude: f64,
     longitude: f64,
@@ -22,16 +22,15 @@ pub fn until_morning(
             .build()
             .ok()?,
         MorningHour::Sunrise(value) if value == "sunrise" => {
-            let date = chrono::NaiveDate::from_ymd_opt(
-                now.year().into(),
-                now.month().try_into().ok()?,
-                now.day().try_into().ok()?,
-            )?;
+            // sunrise takes chrono's date type. Parsing jiff's ISO date (YYYY-MM-DD) builds
+            // it without a direct chrono dependency, which cargo-deny flags as unmaintained
+            // (RUSTSEC-2026-0543).
+            let date = now.date().to_string().parse().ok()?;
             let sunrise = SolarDay::new(Coordinates::new(latitude, longitude)?, date)
                 .event_time(SolarEvent::Sunrise)?;
             jiff::Timestamp::from_millisecond(sunrise.timestamp_millis())
                 .ok()?
-                .to_zoned(now.time_zone().clone())
+                .to_zoned_datetime(now.time_zone().clone())
         }
         _ => return None,
     };

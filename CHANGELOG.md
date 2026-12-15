@@ -6,6 +6,10 @@ New texts are in English only until translations catch up.
 
 ## [Unreleased]
 
+### Security
+
+- Updated dependencies, including fixes for the serde_json and url advisories (RUSTSEC-2026-0649, -0650, -0659, -0592). EbbRise no longer depends on chrono directly (RUSTSEC-2026-0543).
+
 ## [0.7.1] - 2026-11-13
 
 Breaks count down again with a game controller connected.

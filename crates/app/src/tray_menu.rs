@@ -1,7 +1,7 @@
 //! The tray: turns the tray menu model into `tray-icon` menu items, and draws the icon.
 
 use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg::Tree;
+use resvg::usvg::{Options, Resolvers, Tree};
 use tray_icon::Icon;
 use tray_icon::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
@@ -43,7 +43,8 @@ pub(crate) fn tray_icon(paused: bool) -> Icon {
         include_bytes!("../ui/icons/ebbrise-tray.svg")
     };
     let size = platform::small_icon_size();
-    let tree = Tree::from_data(svg, &resvg::usvg::Options::default()).expect("bundled tray icon");
+    let tree = Tree::from_data(svg, &Options::default(), &Resolvers::default())
+        .expect("bundled tray icon");
     let mut pixmap = Pixmap::new(size, size).expect("tray icon size");
     let scale = size as f32 / tree.size().width();
     resvg::render(

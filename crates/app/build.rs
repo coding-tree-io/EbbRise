@@ -2,6 +2,7 @@
 //! icon is drawn from `ui/icons/ebbrise.svg` into an ICO, and the Windows SDK's `rc.exe` turns
 //! both into a resource that the linker adds to the exe.
 
+use resvg::usvg::{Options, Resolvers, Tree};
 use std::path::{Path, PathBuf};
 
 const ICON_SIZES: [u32; 7] = [16, 20, 24, 32, 48, 64, 256];
@@ -37,7 +38,7 @@ fn main() {
 
 /// An ICO file with one PNG image per size in [`ICON_SIZES`].
 fn ico(svg: &[u8]) -> Vec<u8> {
-    let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()).expect("SVG");
+    let tree = Tree::from_data(svg, &Options::default(), &Resolvers::default()).expect("SVG");
     let images: Vec<(u32, Vec<u8>)> = ICON_SIZES
         .iter()
         .map(|&size| {

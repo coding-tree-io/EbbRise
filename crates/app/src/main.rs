@@ -22,6 +22,7 @@ mod usage_views;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::cli::{handle_local_command, run_second_instance};
 use platform::{Signal, SignalWindow, awake_ms, idle_ms, sound, toast};
@@ -122,11 +123,11 @@ fn main() {
             with_app(|app| app.refresh_tray());
         }
     }));
-    MenuEvent::set_event_handler(Some(|event: MenuEvent| {
+    MenuEvent::set_event_handler(Some(Arc::new(|event| {
         if let Some(action) = MenuAction::from_id(event.id.0.as_str()) {
             with_app(move |app| app.on_menu(action));
         }
-    }));
+    })));
 
     APP.with(|app| {
         *app.borrow_mut() = Some(App {

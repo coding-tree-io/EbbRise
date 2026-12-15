@@ -14,8 +14,8 @@ publish = false
 
 [dependencies]
 tauri-winrt-notification = "=0.8.1"
-tracing = "=0.1.44"
-windows = { version = "=0.62.2", features = [
+tracing = "=0.1.45"
+windows = { version = "=0.101.0", features = [
     "Foundation",
     "Foundation_Collections",
     "Media_Control",
@@ -45,7 +45,7 @@ windows = { version = "=0.62.2", features = [
 
 [dev-dependencies]
 # Reads Windows' own notification history to confirm a toast really arrived.
-windows = { version = "=0.62.2", features = ["UI_Notifications", "Foundation_Collections"] }
+windows = { version = "=0.101.0", features = ["UI_Notifications", "Foundation_Collections"] }
 
 [lints]
 workspace = true
