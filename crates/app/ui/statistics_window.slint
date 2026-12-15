@@ -1,5 +1,6 @@
 // Statistics window: concept D4-A for one day, design C2 for a week or a month, and the P2
-// shoreline of the last 14 days (docs/workrave-features.md, feature 3).
+// shoreline of the last 14 days (docs/workrave-features.md, feature 3). Long breaks while
+// present: design B of round ebbrise-statistics (ADR 0003).
 
 import { Palette, RoundButton, Segmented } from "widgets.slint";
 import { SectionLabel, Card } from "settings_window.slint";
@@ -14,6 +15,161 @@ export struct ChartBar {
     label: string,
     // For screen readers.
     description: string,
+}
+
+// One skip reason of the period, with its share of the skips.
+export struct SkipReasonShare {
+    label: string,
+    count: int,
+    // Of all skips, 0 to 1.
+    share: float,
+}
+
+// The skip rate while present: a number, a comparison, a line per day (week and month) and
+// the reasons as one stacked bar.
+component SkipRate inherits Card {
+    in property <string> rate;
+    in property <string> compare;
+    // Path commands in a 600 × 110 box; the points sit on the same grid.
+    in property <string> line;
+    // Per day, 0 to 1; below 0 when no Long break came.
+    in property <[float]> rates;
+    in property <[string]> labels;
+    in property <[SkipReasonShare]> reasons;
+    in property <bool> show-line;
+    property <color> ink: Palette.dark ? #E2B56A : #855A12;
+    // One tone per reason, each 3:1 or more against the card.
+    property <[color]> tones: Palette.dark
+        ? [#E2B56A, #B3936A, #8E8A82, #6F6B63]
+        : [#855A12, #A37B3F, #6E6A62, #85817A];
+    property <length> axis: 34px;
+
+    VerticalLayout {
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            accessible-role: text;
+            accessible-label: root.rate + " skip rate while present, " + root.compare;
+            Text {
+                text: root.rate;
+                font-size: 22px;
+                font-weight: 600;
+                color: Palette.text;
+            }
+            Text {
+                text: "skip rate while present";
+                vertical-alignment: center;
+                font-size: 13px;
+                color: Palette.text-secondary;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.compare;
+                vertical-alignment: center;
+                font-size: 12px;
+                color: Palette.text-secondary;
+            }
+        }
+        if root.show-line: Rectangle {
+            height: 120px;
+            for grid in [0, 0.5, 1]: Rectangle {
+                y: 10px + (1 - grid) * 90px;
+                height: 1px;
+                Rectangle {
+                    x: root.axis;
+                    width: parent.width - root.axis;
+                    background: Palette.divider;
+                }
+                Text {
+                    x: 0;
+                    y: -7px;
+                    width: root.axis - 6px;
+                    horizontal-alignment: right;
+                    text: round(grid * 100) + "%";
+                    font-size: 10px;
+                    color: Palette.text-secondary;
+                }
+            }
+            Path {
+                x: root.axis;
+                y: 0;
+                width: parent.width - root.axis;
+                height: 110px;
+                viewbox-width: 600;
+                viewbox-height: 110;
+                // Stretch, so the line meets the points at any card width.
+                fit: fill;
+                commands: root.line;
+                stroke: root.ink;
+                stroke-width: 2px;
+            }
+            for rate[i] in root.rates: Rectangle {
+                property <length> px: root.axis
+                    + (parent.width - root.axis) * (20 + i * 560 / max(1, root.rates.length - 1)) / 600;
+                if rate >= 0: Rectangle {
+                    width: root.rates.length > 10 ? 6px : 8px;
+                    height: self.width;
+                    x: px - self.width / 2;
+                    y: 10px + (1 - rate) * 90px - self.height / 2;
+                    border-radius: self.width / 2;
+                    background: Palette.card;
+                    border-width: 2px;
+                    border-color: root.ink;
+                }
+                Text {
+                    x: px - 30px;
+                    y: 106px;
+                    width: 60px;
+                    horizontal-alignment: center;
+                    text: root.labels[i];
+                    font-size: 10px;
+                    color: Palette.text-secondary;
+                }
+            }
+        }
+        if root.reasons.length > 0: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "WHY";
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 1.2px;
+                color: Palette.text-secondary;
+            }
+            HorizontalLayout {
+                height: 10px;
+                spacing: 2px;
+                for reason[i] in root.reasons: Rectangle {
+                    horizontal-stretch: reason.share;
+                    border-radius: 3px;
+                    background: root.tones[i];
+                }
+            }
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: start;
+                for reason[i] in root.reasons: HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 2px;
+                            background: root.tones[i];
+                        }
+                    }
+                    Text {
+                        text: reason.label + " " + reason.count;
+                        font-size: 12px;
+                        color: Palette.text-secondary;
+                    }
+                }
+            }
+        }
+    }
 }
 
 component Summary inherits Rectangle {
@@ -325,6 +481,13 @@ export component StatisticsWindow inherits Window {
     in property <[int]> shore;
     in property <[string]> shore-letters;
     in property <int> streak;
+    // Long breaks while present.
+    in property <string> skip-rate;
+    in property <string> skip-compare;
+    in property <string> skip-line;
+    in property <[float]> skip-rates;
+    in property <[string]> skip-labels;
+    in property <[SkipReasonShare]> skip-reasons;
     callback back();
     callback forward();
     callback range-changed(int);
@@ -336,131 +499,155 @@ export component StatisticsWindow inherits Window {
     title: "EbbRise statistics";
     icon: @image-url("icons/ebbrise.svg");
     preferred-width: 640px;
+    preferred-height: 1000px;
     min-width: 560px;
     min-height: 700px;
     background: Palette.ground;
     default-font-family: "Segoe UI Variable Text";
     default-font-size: 14px;
 
-    VerticalLayout {
-        padding: 28px;
-        padding-left: 36px;
-        padding-right: 36px;
-        spacing: 6px;
-        alignment: start;
-        HorizontalLayout {
-            spacing: 8px;
-            Text {
-                text: "Statistics";
-                font-size: 28px;
-                font-weight: 600;
-                color: Palette.text;
-                horizontal-stretch: 1;
-            }
-            VerticalLayout {
-                alignment: center;
-                RoundButton {
-                    label: "Previous " + root.unit;
-                    icon: "M 15 6 L 9 12 L 15 18";
-                    enabled: root.can-go-back;
-                    clicked => { root.back(); }
-                }
-            }
-            Text {
-                text: root.day;
-                min-width: 140px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                color: Palette.text;
-            }
-            VerticalLayout {
-                alignment: center;
-                RoundButton {
-                    label: "Next " + root.unit;
-                    icon: "M 9 6 L 15 12 L 9 18";
-                    enabled: root.can-go-forward;
-                    clicked => { root.forward(); }
-                }
-            }
-        }
-        HorizontalLayout {
+    // Scrolls when the window is shorter than its content.
+    Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            padding: 28px;
+            padding-left: 36px;
+            padding-right: 36px;
+            spacing: 6px;
             alignment: start;
-            Segmented {
-                options: ["Day", "Week", "Month"];
-                current: root.range;
-                changed(index) => { root.range-changed(index); }
-            }
-        }
-        Rectangle { height: 4px; }
-        Shoreline {
-            days: root.shore;
-            letters: root.shore-letters;
-            streak: root.streak;
-        }
-        Rectangle { height: 4px; }
-        if root.range == 0: VerticalLayout {
-            spacing: 6px;
             HorizontalLayout {
-                spacing: 12px;
-                Summary {
-                    label: "Active time";
-                    value: root.active-time;
-                }
-                Summary {
-                    label: "Breaks completed";
-                    value: root.completed;
-                }
-            }
-            Rectangle { height: 8px; }
-            SectionLabel { text: "MINI BREAKS"; }
-            Counts { values: root.mini; }
-            Rectangle { height: 8px; }
-            SectionLabel { text: "LONG BREAKS"; }
-            Counts { values: root.long; }
-            if root.daily-limit != "": Text {
-                text: root.daily-limit;
-                wrap: word-wrap;
-                color: Palette.text-secondary;
-            }
-        }
-        if root.range != 0: VerticalLayout {
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 12px;
-                Summary {
-                    label: "Active time";
-                    value: root.active-time;
-                }
-                Summary {
-                    label: "Breaks taken";
-                    value: root.taken-share;
-                }
-                Summary {
-                    label: "Skipped";
-                    value: root.skipped;
-                }
-            }
-            Rectangle { height: 8px; }
-            SectionLabel { text: "ACTIVE TIME AND BREAKS"; }
-            Card {
-                ActivityChart {
-                    bars: root.bars;
-                    top-hours: root.top-hours;
-                    limit-hours: root.limit-hours;
-                }
-            }
-            HorizontalLayout {
-                spacing: 16px;
-                padding-left: 4px;
+                spacing: 8px;
                 Text {
-                    text: "Bar: active time";
-                    font-size: 12px;
-                    color: Palette.text-secondary;
+                    text: "Statistics";
+                    font-size: 28px;
+                    font-weight: 600;
+                    color: Palette.text;
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    RoundButton {
+                        label: "Previous " + root.unit;
+                        icon: "M 15 6 L 9 12 L 15 18";
+                        enabled: root.can-go-back;
+                        clicked => { root.back(); }
+                    }
                 }
                 Text {
-                    text: "Dot: share of breaks taken, full when none skipped";
-                    font-size: 12px;
+                    text: root.day;
+                    min-width: 140px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: Palette.text;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    RoundButton {
+                        label: "Next " + root.unit;
+                        icon: "M 9 6 L 15 12 L 9 18";
+                        enabled: root.can-go-forward;
+                        clicked => { root.forward(); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Segmented {
+                    options: ["Day", "Week", "Month"];
+                    current: root.range;
+                    changed(index) => { root.range-changed(index); }
+                }
+            }
+            Rectangle { height: 4px; }
+            Shoreline {
+                days: root.shore;
+                letters: root.shore-letters;
+                streak: root.streak;
+            }
+            Rectangle { height: 4px; }
+            if root.range == 0: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Summary {
+                        label: "Active time";
+                        value: root.active-time;
+                    }
+                    Summary {
+                        label: "Breaks completed";
+                        value: root.completed;
+                    }
+                }
+                Rectangle { height: 8px; }
+                SectionLabel { text: "MINI BREAKS"; }
+                Counts { values: root.mini; }
+                Rectangle { height: 8px; }
+                SectionLabel { text: "LONG BREAKS"; }
+                Counts { values: root.long; }
+                Rectangle { height: 8px; }
+                SectionLabel { text: "LONG BREAKS WHILE PRESENT"; }
+                SkipRate {
+                    rate: root.skip-rate;
+                    compare: root.skip-compare;
+                    reasons: root.skip-reasons;
+                    show-line: false;
+                }
+                if root.daily-limit != "": Text {
+                    text: root.daily-limit;
+                    wrap: word-wrap;
                     color: Palette.text-secondary;
+                }
+            }
+            if root.range != 0: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Summary {
+                        label: "Active time";
+                        value: root.active-time;
+                    }
+                    Summary {
+                        label: "Breaks taken";
+                        value: root.taken-share;
+                    }
+                    Summary {
+                        label: "Skipped";
+                        value: root.skipped;
+                    }
+                }
+                Rectangle { height: 8px; }
+                SectionLabel { text: "ACTIVE TIME AND BREAKS"; }
+                Card {
+                    ActivityChart {
+                        bars: root.bars;
+                        top-hours: root.top-hours;
+                        limit-hours: root.limit-hours;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    padding-left: 4px;
+                    Text {
+                        text: "Bar: active time";
+                        font-size: 12px;
+                        color: Palette.text-secondary;
+                    }
+                    Text {
+                        text: "Dot: share of breaks taken, full when none skipped";
+                        font-size: 12px;
+                        color: Palette.text-secondary;
+                    }
+                }
+                Rectangle { height: 8px; }
+                SectionLabel { text: "LONG BREAKS WHILE PRESENT"; }
+                SkipRate {
+                    rate: root.skip-rate;
+                    compare: root.skip-compare;
+                    line: root.skip-line;
+                    rates: root.skip-rates;
+                    labels: root.skip-labels;
+                    reasons: root.skip-reasons;
+                    show-line: true;
                 }
             }
         }

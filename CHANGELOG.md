@@ -12,6 +12,7 @@ New texts are in English only until translations catch up.
 - **Skip budget:** at most 2 skips in any 6 Long breaks (scaled to your Long break interval). The break window shows your last breaks as dots and warns before your last skip. After that, the next Long break is mandatory, with no Postpone or Skip, and a notice comes 10 minutes before it. Pause in the tray still works.
 - **Skip asks why:** Skip shows four reasons; one tap skips. `statistics.json` keeps each Long break's outcome and the reasons.
 - **Start a Long break yourself:** "Take a Long break now" in the tray, and "Start now" and "In 5 minutes" buttons on the warning toast.
+- **Skip rate in Statistics:** "Long breaks while present" shows the share of Long breaks you skipped, compared with the 7 days, week or month before, a line per day in the Week and Month views, and why you skipped. The window scrolls when it is shorter than its content.
 
 ### Changed
 

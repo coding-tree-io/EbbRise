@@ -43,7 +43,7 @@ Presence is always on and has no setting. It does not replace `countActiveTimeOn
 
 Each Long break that starts while present ends in at most one outcome, written when it ends: Taken (ran out with no input, or finished) or Skipped (with a reason). A postponed break that shows again is still one break. These end a break with no outcome: Lock or Suspend, an app exclusion, Pause or Reset, and time away (natural breaks). Locking the PC to walk away is never a skip.
 
-`statistics.json` keeps the outcomes per day in order (`longBreaks`) and the reasons (`skipReasons`). Statistics will show **skip rate while present** per day and per week; its design is a later round.
+`statistics.json` keeps the outcomes per day in order (`longBreaks`) and the reasons (`skipReasons`). Statistics show the **skip rate while present** in a "Long breaks while present" card (design B, Loupe round `ebbrise-statistics`, approved 2026-12-15): Day shows the rate, "N of M skipped" and the 7-day average; Week and Month add a line with one point per day, with gaps for days without Long breaks, and compare with the week or month before. A stacked bar shows the reasons, most given first. The window opens 1000 px tall and scrolls when shorter.
 
 ### 3. Skip asks why (C)
 

@@ -11,6 +11,7 @@ mod settings_window;
 mod settings_words;
 mod sounds;
 mod statistics_period;
+mod statistics_skips;
 mod statistics_store;
 mod statistics_window;
 mod storage;

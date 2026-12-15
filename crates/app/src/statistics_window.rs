@@ -1,5 +1,6 @@
 //! The Statistics window: one day (concept D4-A), or a week or month chart (design C2), from
-//! `statistics.json` and today's live record, under the shoreline of the last 14 days (P2).
+//! `statistics.json` and today's live record, under the shoreline of the last 14 days (P2),
+//! with the Long breaks while present (design B).
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -14,6 +15,9 @@ use crate::settings_window::GROUND;
 use crate::statistics_period::{
     Range, SHORE_DAYS, active_time, chart_bar, completed, daily_limit, day_label, period_label,
     shore_state, streak, taken_and_skipped, top_hours, weekday_letter,
+};
+use crate::statistics_skips::{
+    compare, day_compare, day_rates, percent, rate_line, reason_shares, skip_rate,
 };
 use crate::ui::{ChartBar, Palette, StatisticsWindow};
 use crate::{App, statistics_store, with_app};
@@ -205,7 +209,28 @@ impl StatisticsView {
             .fold(self.limit_hours, f32::max);
         window.set_top_hours(top_hours(most));
         window.set_limit_hours(self.limit_hours);
+        window.set_skip_labels(model(bars.iter().map(|bar| bar.label.clone())));
         window.set_bars(ModelRc::from(Rc::new(VecModel::from(bars))));
+        self.fill_skips(first, &days);
+    }
+
+    /// Long breaks while present in the Week or Month view, for the period from `first`.
+    fn fill_skips(&self, first: Date, days: &[DayStatistics]) {
+        let window = &self.window;
+        // The period just before: the 7 days before the week, or the month before.
+        let (earlier_first, earlier_last) = self.range.period(first.saturating_sub(1.day()));
+        let period = if self.range == Range::Week {
+            "week"
+        } else {
+            "month"
+        };
+        let earlier = day_range(&self.days, earlier_first, earlier_last);
+        let rates = day_rates(days);
+        window.set_skip_rate(percent(skip_rate(days)).into());
+        window.set_skip_compare(compare(period, &earlier).into());
+        window.set_skip_line(rate_line(&rates).into());
+        window.set_skip_rates(model(rates.into_iter()));
+        window.set_skip_reasons(model(reason_shares(days).into_iter()));
     }
 
     fn fill_day(&self) {
@@ -221,6 +246,11 @@ impl StatisticsView {
         window.set_mini(counts(&day.mini));
         window.set_long(counts(&day.long));
         window.set_daily_limit(daily_limit(day).into());
+        let date = self.date(shown);
+        let week = day_range(&self.days, date.saturating_sub(6.days()), date);
+        window.set_skip_rate(percent(skip_rate(std::slice::from_ref(day))).into());
+        window.set_skip_compare(day_compare(day, &week).into());
+        window.set_skip_reasons(model(reason_shares(std::slice::from_ref(day)).into_iter()));
     }
 }
 
