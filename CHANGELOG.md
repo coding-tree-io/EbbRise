@@ -6,6 +6,10 @@ New texts are in English only until translations catch up.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+Breaks that are harder to skip by reflex: a skip budget, mandatory Long breaks, skip reasons and the skip rate in Statistics.
+
 ### Added
 
 - **No breaks while you are away:** a break never starts while the screen is locked or after 10 minutes without input (45 minutes while a video or music plays). When you come back, a new cycle starts.
@@ -134,6 +138,7 @@ New features from Workrave, written from a clean-room spec. All but statistics a
 
 First release of EbbRise: break reminders for Windows 10 and 11, a native Rust and Slint port of Stretchly. Stretchly settings are imported on the first start.
 
+[0.8.0]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.8.0
 [0.7.2]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.2
 [0.7.1]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.1
 [0.7.0]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.0
