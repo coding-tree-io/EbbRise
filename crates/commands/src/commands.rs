@@ -10,7 +10,7 @@ Commands:
 	ebbrise pause [options]       Pause breaks
 	ebbrise resume                Resume from a pause
 	ebbrise toggle                Pause/unpause breaks
-	ebbrise postpone              Postpone the currently running break, when allowed
+	ebbrise postpone              Postpone the running break, or the Long break about to start, when allowed
 	ebbrise skip                  Skip the currently running break, when allowed
 	ebbrise finish                Finish the currently running break, when allowed
 	ebbrise mini [options]        Skip to the Mini break, customize it

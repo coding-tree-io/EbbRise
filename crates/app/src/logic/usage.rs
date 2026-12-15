@@ -77,6 +77,7 @@ impl Core {
             self.usage.limit_at = Some(threshold);
         }
         self.usage.stats = Statistics::new(&saved.day.clone(), Some(saved));
+        self.sync_mandatory();
     }
 
     /// Today's record as it is now, with the active time.
@@ -132,6 +133,7 @@ impl Core {
         let day = os.day();
         if self.usage.stats.today().day != day {
             let active_ms = self.today_statistics(now).active_ms;
+            self.carry_long_breaks();
             self.usage.stats.roll_over(&day, active_ms);
             self.usage.carried_ms = 0;
             self.usage.base_ms = self

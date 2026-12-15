@@ -24,7 +24,7 @@ pub use front::{bring_to_front, lock_window};
 pub use http::https_get;
 pub use input_block::InputBlock;
 pub use instance::{attach_parent_console, is_first_instance};
-pub use media::MediaControl;
+pub use media::{MediaControl, media_playing};
 pub use processes::running_process_names;
 pub use screen::{Display, Displays, Rect, displays, primary_screen_size, small_icon_size};
 pub use signals::{Signal, SignalWindow, running_app_window, send_command};

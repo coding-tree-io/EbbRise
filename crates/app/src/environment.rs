@@ -14,6 +14,11 @@ impl Environment for Windows {
             .inspect_err(|error| warn!(%error, "full-screen state unavailable"))
             .ok()
     }
+    fn media_playing(&self) -> Option<bool> {
+        platform::media_playing()
+            .inspect_err(|error| warn!(%error, "media state unavailable"))
+            .ok()
+    }
     fn running_processes(&self) -> Option<Vec<String>> {
         platform::running_process_names()
             .inspect_err(|error| warn!(%error, "process list unavailable"))
@@ -41,6 +46,13 @@ impl Environment for Windows {
 
     fn wall_ms(&self) -> i64 {
         jiff::Timestamp::now().as_millisecond()
+    }
+
+    fn clock(&self, wall_ms: i64) -> String {
+        jiff::Timestamp::from_millisecond(wall_ms)
+            .map(|time| time.to_zoned_datetime(jiff::tz::TimeZone::system()))
+            .map(|time| time.strftime("%H:%M").to_string())
+            .unwrap_or_default()
     }
 
     fn until_day_boundary(&self) -> i64 {

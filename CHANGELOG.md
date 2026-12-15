@@ -6,6 +6,18 @@ New texts are in English only until translations catch up.
 
 ## [Unreleased]
 
+### Added
+
+- **No breaks while you are away:** a break never starts while the screen is locked or after 10 minutes without input (45 minutes while a video or music plays). When you come back, a new cycle starts.
+- **Skip budget:** at most 2 skips in any 6 Long breaks (scaled to your Long break interval). The break window shows your last breaks as dots and warns before your last skip. After that, the next Long break is mandatory, with no Postpone or Skip, and a notice comes 10 minutes before it. Pause in the tray still works.
+- **Skip asks why:** Skip shows four reasons; one tap skips. `statistics.json` keeps each Long break's outcome and the reasons.
+- **Start a Long break yourself:** "Take a Long break now" in the tray, and "Start now" and "In 5 minutes" buttons on the warning toast.
+
+### Changed
+
+- Skip is no longer the highlighted button, and the ring greys out with "paused, step away" while you use the PC during a break.
+- `ebbrise postpone` also postpones a Long break during its warning.
+
 ## [0.7.2] - 2026-12-15
 
 Up-to-date dependencies with security fixes.

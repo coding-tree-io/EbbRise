@@ -5,6 +5,8 @@ use breaks::BreakTime;
 use i18n::Translator;
 use ideas::BreakIdea;
 
+use super::{Core, Effect, Environment, SkipReason};
+
 /// The ring's geometry in the window's path coordinates (`ui/break_window.slint`).
 const RING_CENTRE: f64 = 118.0;
 const RING_RADIUS: f64 = 108.0;
@@ -28,7 +30,8 @@ pub struct BreakScreen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BreakButton {
     Postpone,
-    Skip,
+    /// Skip, with the reason the user chose; `None` from the `skip` command.
+    Skip(Option<SkipReason>),
     Finish,
 }
 
@@ -69,7 +72,7 @@ pub fn countdown(words: &Translator, time: &BreakTime) -> (String, String) {
         left.to_string()
     };
     let caption = if time.activity_paused {
-        "paused while active".to_owned()
+        "paused, step away".to_owned()
     } else if length >= 60 && length % 60 == 0 {
         words.count("utils.minutes", (length / 60) as u64)
     } else {
@@ -109,6 +112,64 @@ pub fn ring_commands(time: &BreakTime) -> String {
     format!("M {c} {top} A {r} {r} 0 {large} 1 {x:.1} {y:.1}")
 }
 
+impl Core {
+    /// The words of a starting break; a mandatory Long break says so.
+    pub(super) fn break_screen(&self, long: bool, idea: BreakIdea) -> BreakScreen {
+        let mut screen = BreakScreen::new(&self.words, long, idea);
+        if long && self.planner.mandatory() {
+            // Also the window title, which keeps the window in front. English only.
+            screen.kind = "Mandatory break".to_owned();
+        }
+        screen
+    }
+
+    /// The running break for the break window; `None` outside a break.
+    pub fn break_time(&self, now: i64) -> Option<BreakTime> {
+        self.planner.break_time(now)
+    }
+
+    /// Holds or resumes the running countdown based on time since input, in ms.
+    pub fn watch_break_activity(&mut self, now: i64, idle: i64) -> bool {
+        self.planner.break_activity(now, idle)
+    }
+
+    /// A break window button. Skip ends the break without its end sound, as upstream.
+    pub fn on_break_button(
+        &mut self,
+        button: BreakButton,
+        now: i64,
+        os: &impl Environment,
+    ) -> Vec<Effect> {
+        let Some(time) = self.planner.break_time(now) else {
+            return Vec::new();
+        };
+        let offered = match button {
+            BreakButton::Postpone => time.may_postpone,
+            BreakButton::Skip(_) => time.may_skip,
+            BreakButton::Finish => time.awaiting_finish,
+        };
+        if !offered {
+            return Vec::new();
+        }
+        if button == BreakButton::Postpone {
+            self.usage.stats.postponed(time.long);
+            self.planner.postpone(now);
+            let mut effects = vec![Effect::CloseBreak];
+            if std::mem::take(&mut self.media_paused) {
+                effects.push(Effect::ResumeMedia);
+            }
+            return effects;
+        }
+        if let BreakButton::Skip(reason) = button {
+            self.record_skip(time.long, reason, os.wall_ms());
+        }
+        match self.planner.finish_break(now) {
+            Some(event) => self.carry_out(event, button == BreakButton::Finish),
+            None => Vec::new(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +183,7 @@ mod tests {
             may_postpone: false,
             may_skip: true,
             awaiting_finish: false,
+            mandatory: false,
         }
     }
 
@@ -143,7 +205,7 @@ mod tests {
         };
         assert_eq!(
             countdown(&words, &held),
-            ("7".into(), "paused while active".into())
+            ("7".into(), "paused, step away".into())
         );
     }
 

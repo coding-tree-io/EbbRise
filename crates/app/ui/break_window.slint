@@ -1,6 +1,18 @@
-// Break window, design "B1 · Ring, centred · chosen palette".
+// Break window, design "B1 · Ring, centred · chosen palette", with the break-adherence states
+// of ADR 0003 (Loupe `ebbrise-break-design-r1`).
 
 import { Palette, PillButton } from "widgets.slint";
+
+// Caution states (last skip, mandatory, held): OKLCH hue 75 (amber, near the sand neutrals),
+// lightness tuned per mode.
+// Dark #E2B56A on ground #16130E ≈ 9.6:1; light #855A12 on ground #FAF6EE ≈ 5.9:1.
+global Caution {
+    out property <color> text: Palette.dark ? #E2B56A : #855A12;
+    // Hollow dot for a skipped break; needs ≥ 3:1 against the ground as a graphic.
+    out property <color> skipped: Palette.dark ? #8E8A82 : #85817A;
+    // The arc while input holds the countdown.
+    out property <color> held-arc: Palette.dark ? #6E6A62 : #A39E95;
+}
 
 // Centred, wrapped text that keeps its space while hidden and rises into view when `shown`
 // turns on.
@@ -29,6 +41,43 @@ component RisingText inherits Rectangle {
     }
 }
 
+// The last few present breaks, oldest first, then the current one. 0 taken, 1 skipped.
+// The same breaks make up the skip budget's window, so the strip explains the budget.
+component RecentBreaks inherits VerticalLayout {
+    in property <[int]> recent;
+    in property <string> label;
+    in property <bool> warn;
+    spacing: 8px;
+    alignment: center;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        for kind in root.recent: Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: kind == 0 ? Palette.accent : transparent;
+            border-width: kind == 1 ? 1.5px : 0;
+            border-color: Caution.skipped;
+        }
+        // The current break.
+        Rectangle {
+            width: 12px;
+            height: 12px;
+            y: -1px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Palette.ring-light;
+        }
+    }
+    Text {
+        text: root.label;
+        horizontal-alignment: center;
+        font-size: 12px;
+        color: root.warn ? Caution.text : Palette.text-source;
+    }
+}
+
 export component BreakWindow inherits Window {
     in property <string> kind;
     in property <string> headline;
@@ -49,8 +98,25 @@ export component BreakWindow inherits Window {
     // The action, the finding and its source show; the app turns this on a few seconds into
     // a break, and at once for the daily-limit reminder.
     in property <bool> idea-shown;
+    // The last Long breaks, oldest first: 0 taken, 1 skipped; the label names the skips left.
+    in property <[int]> recent;
+    in property <string> recent-label;
+    // The next Skip uses the last allowed skip: warn before the press.
+    in property <bool> last-skip;
+    in property <string> last-skip-text;
+    // No Postpone, no Skip; the text says when it was announced.
+    in property <bool> mandatory;
+    in property <string> mandatory-text;
+    // Input holds the countdown: the arc greys out.
+    in property <bool> held;
+    in property <string> why-label;
+    in property <string> back-label;
+    in property <[string]> skip-reasons;
+    // Skip was pressed and the reasons show in place of the buttons.
+    in-out property <bool> asking-why;
     callback postpone();
-    callback skip();
+    // The index of the chosen reason in `skip-reasons`.
+    callback skip(int);
     callback finish();
 
     title: root.kind;
@@ -102,7 +168,7 @@ export component BreakWindow inherits Window {
                         viewbox-height: 240;
                         commands: "M 0 6 C 23 -2 46 -2 69 6 C 92 14 115 14 138 6 C 161 -2 184 -2 207 6 C 230 14 253 14 276 6 C 299 -2 322 -2 345 6 C 368 14 391 14 414 6 L 414 240 L 0 240 Z";
                         fill: @linear-gradient(180deg, Palette.water-top 0%, Palette.water-deep 100%);
-                        opacity: layer.opacity;
+                        opacity: root.held ? layer.opacity * 0.5 : layer.opacity;
                         animate y { duration: 1000ms; }
                     }
                 }
@@ -121,7 +187,10 @@ export component BreakWindow inherits Window {
                     viewbox-width: 236;
                     viewbox-height: 236;
                     commands: root.ring;
-                    stroke: @linear-gradient(135deg, Palette.ring-light 0%, Palette.ring-deep 100%);
+                    // Held: the arc greys out, so "time is not running" reads at a glance.
+                    stroke: root.held
+                        ? Caution.held-arc
+                        : @linear-gradient(135deg, Palette.ring-light 0%, Palette.ring-deep 100%);
                     stroke-width: 10px;
                     stroke-line-cap: round;
                 }
@@ -132,13 +201,13 @@ export component BreakWindow inherits Window {
                         horizontal-alignment: center;
                         font-size: 80px;
                         font-weight: 300;
-                        color: Palette.text;
+                        color: root.held ? Palette.text-secondary : Palette.text;
                     }
                     Text {
                         text: root.caption;
                         horizontal-alignment: center;
                         font-size: 13px;
-                        color: Palette.text-secondary;
+                        color: root.held ? Caution.text : Palette.text-secondary;
                     }
                 }
             }
@@ -153,7 +222,7 @@ export component BreakWindow inherits Window {
                 font-size: 12px;
                 font-weight: 600;
                 letter-spacing: 1.4px;
-                color: Palette.accent;
+                color: root.mandatory ? Caution.text : Palette.accent;
             }
             // The action, the finding and its source keep their space from the start, so
             // nothing moves when they appear; they rise in one after another.
@@ -183,25 +252,87 @@ export component BreakWindow inherits Window {
             }
         }
 
-        HorizontalLayout {
+        // The decision area: what the last breaks were, then the choices.
+        VerticalLayout {
+            spacing: 18px;
             alignment: center;
-            spacing: 12px;
-            if root.show-postpone: PillButton {
-                text: root.postpone-label;
-                icon: "M 12 3 A 9 9 0 1 1 12 21 A 9 9 0 1 1 12 3 M 12 7 L 12 12 L 15 14";
-                clicked => { root.postpone(); }
+
+            if root.recent.length > 0: RecentBreaks {
+                recent: root.recent;
+                label: root.recent-label;
+                warn: root.last-skip;
             }
-            if root.show-skip: PillButton {
-                text: root.skip-label;
-                primary: true;
-                icon: "M 5 5 L 14 12 L 5 19 Z M 18 5 L 18 19";
-                clicked => { root.skip(); }
+
+            if root.mandatory: Text {
+                text: root.mandatory-text;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                font-size: 14px;
+                color: Palette.text-secondary;
             }
-            if root.show-finish: PillButton {
-                text: root.finish-label;
-                primary: true;
-                icon: "M 5 12 L 10 17 L 19 7";
-                clicked => { root.finish(); }
+
+            if root.last-skip && !root.mandatory: Text {
+                text: root.last-skip-text;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                font-size: 14px;
+                color: Caution.text;
+            }
+
+            // A mandatory break shows no buttons, except Finish for manual finish.
+            if !root.asking-why && (!root.mandatory || root.show-finish): HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                if root.show-postpone: PillButton {
+                    text: root.postpone-label;
+                    icon: "M 12 3 A 9 9 0 1 1 12 21 A 9 9 0 1 1 12 3 M 12 7 L 12 12 L 15 14";
+                    clicked => { root.postpone(); }
+                }
+                if root.show-skip: PillButton {
+                    text: root.skip-label;
+                    // Skip is no longer the primary action: the break is.
+                    icon: "M 5 5 L 14 12 L 5 19 Z M 18 5 L 18 19";
+                    clicked => { root.asking-why = true; }
+                }
+                if root.show-finish: PillButton {
+                    text: root.finish-label;
+                    primary: true;
+                    icon: "M 5 12 L 10 17 L 19 7";
+                    clicked => { root.finish(); }
+                }
+            }
+
+            // Skip asks why, in place of the buttons. One tap skips.
+            if root.asking-why && !root.mandatory: VerticalLayout {
+                spacing: 14px;
+                alignment: center;
+                Text {
+                    text: root.why-label;
+                    horizontal-alignment: center;
+                    font-size: 15px;
+                    color: Palette.text;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    for reason[index] in root.skip-reasons: PillButton {
+                        text: reason;
+                        compact: true;
+                        clicked => { root.skip(index); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    back := Text {
+                        text: root.back-label;
+                        font-size: 14px;
+                        color: Palette.accent;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.asking-why = false; }
+                        }
+                    }
+                }
             }
         }
     }

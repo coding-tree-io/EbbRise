@@ -90,14 +90,21 @@ impl Core {
         let Some(command) = Command::parse(&args) else {
             return Vec::new();
         };
+        if command.name == "postpone" && !self.planner.in_break() {
+            // The Long break warning's "In 5 minutes" button.
+            if self.planner.postpone_upcoming(now) {
+                self.usage.stats.postponed(true);
+            }
+            return Vec::new();
+        }
         let button = match command.name.as_str() {
             "postpone" => Some(BreakButton::Postpone),
-            "skip" => Some(BreakButton::Skip),
+            "skip" => Some(BreakButton::Skip(None)),
             "finish" => Some(BreakButton::Finish),
             _ => None,
         };
         if let Some(button) = button {
-            return self.on_break_button(button, now);
+            return self.on_break_button(button, now, os);
         }
         if command.name == "preferences" {
             return vec![Effect::OpenSettings];

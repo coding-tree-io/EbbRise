@@ -31,16 +31,40 @@ pub fn register(app_id: &str, display_name: &str) -> windows::core::Result<()> {
 
 /// Shows a toast under `app_id` on a new thread and returns at once; errors are dropped.
 ///
+/// Each button is a (label, command) pair: a click sends the command to the running app,
+/// as `ebbrise <command>` would. Clicks count only while the toast is on screen, as the exe
+/// registers no activator for the Action Center.
+///
 /// Showing can block for seconds, which would freeze the UI thread.
-pub fn show(app_id: &str, title: &str, text: &str, silent: bool) {
+pub fn show(app_id: &str, title: &str, text: &str, silent: bool, buttons: &[(String, String)]) {
     let (app_id, title, text) = (app_id.to_owned(), title.to_owned(), text.to_owned());
+    let buttons = buttons.to_vec();
     std::thread::spawn(move || {
         let mut toast = Toast::new(&app_id).title(&title).text1(&text);
         if silent {
             toast = toast.sound(None);
         }
+        for (label, command) in &buttons {
+            toast = toast.add_button(label, command);
+        }
+        if !buttons.is_empty() {
+            toast = toast.on_activated(on_button);
+        }
         if let Err(error) = toast.show() {
             tracing::warn!(%error, "toast failed");
         }
     });
+}
+
+/// Sends a clicked button's command to the running app; a click on the toast itself has none.
+fn on_button(command: Option<String>) -> tauri_winrt_notification::Result<()> {
+    let Some(command) = command else {
+        return Ok(());
+    };
+    let delivered =
+        crate::running_app_window().is_some_and(|window| crate::send_command(window, &[command]));
+    if !delivered {
+        tracing::warn!("toast button not delivered");
+    }
+    Ok(())
 }

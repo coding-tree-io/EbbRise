@@ -20,6 +20,8 @@ pub struct BreakTime {
     pub may_skip: bool,
     /// The time is over and the break waits for [`BreaksPlanner::finish_break`].
     pub awaiting_finish: bool,
+    /// The skip budget is used up: this Long break offers neither Postpone nor Skip.
+    pub mandatory: bool,
 }
 
 /// The postpone settings of one break kind.
@@ -67,16 +69,22 @@ impl BreaksPlanner {
         let passed = self.passed_percent(now);
         // As upstream's `postponable`: the limit is part of it, so Skip shows once it is used.
         let postponable = rule.enabled && self.postpones < rule.limit;
+        let long = rule.start == Event::StartLongBreak;
+        let mandatory = long && self.mandatory;
         Some(BreakTime {
-            long: rule.start == Event::StartLongBreak,
+            long,
             remaining,
             activity_paused: self.break_held_since.is_some(),
             length: self.delay,
             may_postpone: !awaiting_finish
+                && !mandatory
                 && !rule.strict
                 && can_postpone(postponable, passed, rule.percent),
-            may_skip: !awaiting_finish && can_skip(rule.strict, postponable, passed, rule.percent),
+            may_skip: !awaiting_finish
+                && !mandatory
+                && can_skip(rule.strict, postponable, passed, rule.percent),
             awaiting_finish,
+            mandatory,
         })
     }
 

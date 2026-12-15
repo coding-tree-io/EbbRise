@@ -6,9 +6,14 @@ use std::time::Duration;
 use breaks::{BreakTime, Display, Rect, target_display, window_position};
 use i18n::Translator;
 use settings::Settings;
-use slint::{ComponentHandle, PhysicalPosition, PhysicalSize, Timer, TimerMode};
+use slint::{
+    ComponentHandle, ModelRc, PhysicalPosition, PhysicalSize, SharedString, Timer, TimerMode,
+    VecModel,
+};
 
-use crate::logic::{BreakButton, BreakScreen, countdown, idea_shown, ring_commands};
+use crate::logic::{
+    BreakButton, BreakScreen, BudgetView, SkipReason, countdown, idea_shown, ring_commands,
+};
 use crate::ui::{BreakWindow, Palette};
 
 pub struct BreakView {
@@ -18,9 +23,11 @@ pub struct BreakView {
 }
 
 impl BreakView {
-    /// Shows the windows; `on_tick` runs once a second until the view closes.
+    /// Shows the windows; `on_tick` runs once a second until the view closes. `budget` is
+    /// the skip budget of a Long break.
     pub fn open(
         screen: BreakScreen,
+        budget: Option<BudgetView>,
         settings: &Settings,
         on_button: impl Fn(BreakButton) + Clone + 'static,
         on_tick: impl FnMut() + 'static,
@@ -28,7 +35,7 @@ impl BreakView {
         let title = screen.kind.clone();
         let windows = target_rects(settings)
             .into_iter()
-            .map(|rect| open_window(&screen, settings, on_button.clone(), rect))
+            .map(|rect| open_window(&screen, budget.as_ref(), settings, on_button.clone(), rect))
             .collect::<Result<Vec<_>, _>>()?;
         // The windows exist only once shown. Always-on-top alone leaves the keyboard with the
         // app behind; the break takes it, and loses its minimize routes.
@@ -58,6 +65,7 @@ impl BreakView {
             window.set_show_postpone(time.may_postpone);
             window.set_show_skip(time.may_skip);
             window.set_show_finish(time.awaiting_finish);
+            window.set_held(time.activity_paused);
         }
     }
 
@@ -72,6 +80,7 @@ impl BreakView {
             may_postpone: true,
             may_skip: true,
             awaiting_finish: false,
+            mandatory: false,
         };
         for window in &self.windows {
             window.set_number(number.into());
@@ -98,6 +107,7 @@ impl BreakView {
 
 fn open_window(
     screen: &BreakScreen,
+    budget: Option<&BudgetView>,
     settings: &Settings,
     on_button: impl Fn(BreakButton) + Clone + 'static,
     rect: Rect,
@@ -113,13 +123,15 @@ fn open_window(
     window.set_postpone_label(screen.postpone.as_str().into());
     window.set_skip_label(screen.skip.as_str().into());
     window.set_finish_label(screen.finish.as_str().into());
+    show_budget(&window, budget);
     let press = |button| {
         let on_button = on_button.clone();
         move || on_button(button)
     };
     window.on_postpone(press(BreakButton::Postpone));
-    window.on_skip(press(BreakButton::Skip));
     window.on_finish(press(BreakButton::Finish));
+    let skip = on_button.clone();
+    window.on_skip(move |index| skip(BreakButton::Skip(SkipReason::from_index(index))));
     window
         .window()
         .set_position(PhysicalPosition::new(rect.x as i32, rect.y as i32));
@@ -132,6 +144,30 @@ fn open_window(
         .on_close_requested(|| slint::CloseRequestResponse::KeepWindowShown);
     window.show()?;
     Ok(window)
+}
+
+/// The recent breaks, the last-skip warning, the mandatory variant and the skip reasons
+/// (ADR 0003). Words in English only.
+fn show_budget(window: &BreakWindow, budget: Option<&BudgetView>) {
+    let reasons: Vec<SharedString> = SkipReason::LABELS.into_iter().map(Into::into).collect();
+    window.set_skip_reasons(ModelRc::new(VecModel::from(reasons)));
+    window.set_why_label("Why skip this one?".into());
+    window.set_back_label("Back to the break".into());
+    let Some(budget) = budget else {
+        return;
+    };
+    window.set_recent(ModelRc::new(VecModel::from(budget.recent.clone())));
+    window.set_recent_label(budget.label.as_str().into());
+    window.set_last_skip(budget.last_skip);
+    window.set_last_skip_text(
+        "This is your last skip for now. Use it and the next break is mandatory; you will get a 10-minute warning."
+            .into(),
+    );
+    if budget.last_skip {
+        window.set_skip_label("Use last skip".into());
+    }
+    window.set_mandatory(budget.mandatory);
+    window.set_mandatory_text(budget.mandatory_text.as_str().into());
 }
 
 /// Where the break windows go: the display that Stretchly's `screen` chooses, or every display

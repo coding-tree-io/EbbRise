@@ -35,6 +35,7 @@ impl BreaksPlanner {
             && !self.dnd()
             && !self.exclusion
             && !self.away
+            && !self.absent
             && !self.held()
             && self.deadline.is_none()
             && (self.settings.mini_break || self.settings.long_break)
@@ -49,7 +50,7 @@ impl BreaksPlanner {
         }
         if on {
             self.deadline = None;
-        } else if !self.dnd() && !self.exclusion && !self.away {
+        } else if !self.dnd() && !self.exclusion && !self.away && !self.absent {
             self.reset(now);
         }
     }
@@ -79,7 +80,7 @@ impl BreaksPlanner {
             }
         } else if idle_time < BACK_FROM_IDLE_MS && self.away {
             self.away = false;
-            if !self.paused && !self.dnd() && !self.exclusion && !self.in_break() {
+            if !self.paused && !self.dnd() && !self.exclusion && !self.absent && !self.in_break() {
                 self.reset(now);
             }
         }
@@ -116,7 +117,7 @@ impl BreaksPlanner {
             self.postpones = 0;
             finished.into_iter().collect()
         } else {
-            if !self.dnd() && !self.away && !self.in_break() {
+            if !self.dnd() && !self.away && !self.absent && !self.in_break() {
                 self.reset(now);
             }
             Vec::new()

@@ -7,6 +7,10 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+use windows::core::HRESULT;
+
+/// The read took too long (`E_PENDING`).
+const E_PENDING: HRESULT = HRESULT(0x8000_000A_u32 as i32);
 
 /// Serializes media pause and resume requests on a worker thread.
 pub struct MediaControl(Sender<bool>);
@@ -38,6 +42,40 @@ impl MediaControl {
             tracing::warn!(%error, "media worker unavailable");
         }
     }
+}
+
+/// Whether a media session is playing, read on a short-lived worker thread with its own WinRT
+/// apartment. Gives up after 2 s.
+///
+/// # Errors
+/// When the sessions cannot be read, or the read takes too long.
+pub fn media_playing() -> windows::core::Result<bool> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        // SAFETY: this thread initializes and uninitializes its own WinRT apartment.
+        let result = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.and_then(|()| {
+            let playing = any_playing();
+            // SAFETY: initialization succeeded on this thread.
+            unsafe { RoUninitialize() };
+            playing
+        });
+        // The caller may have stopped waiting.
+        let _ = sender.send(result);
+    });
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap_or_else(|_| Err(windows::core::Error::from_hresult(E_PENDING)))
+}
+
+fn any_playing() -> windows::core::Result<bool> {
+    let sessions = Manager::RequestAsync()?.join()?.GetSessions()?;
+    for index in 0..sessions.Size()? {
+        let status = sessions.GetAt(index)?.GetPlaybackInfo()?.PlaybackStatus()?;
+        if status == Status::Playing {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn run(receiver: Receiver<bool>) {

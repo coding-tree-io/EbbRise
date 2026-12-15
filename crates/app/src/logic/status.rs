@@ -29,7 +29,11 @@ pub(super) fn tray_message(planner: &BreaksPlanner, words: &Translator, now: i64
     let Some(remaining) = planner.time_to_next_break(now) else {
         return String::new();
     };
-    let message = next_breaks(planner, words, now, remaining);
+    let mut message = next_breaks(planner, words, now, remaining);
+    if planner.mandatory() {
+        // The skip budget is used up (ADR 0003, decision 7). English only.
+        message += "\nThe next Long break is mandatory";
+    }
     if planner.settings().count_active_time_only {
         // Only active time counts (`docs/workrave-features.md`, feature 1). English only.
         return format!("{message}\nTimer pauses while you're away");

@@ -98,6 +98,7 @@ impl App {
             title,
             text,
             self.core.settings().silent_notifications,
+            &[],
         );
     }
 

@@ -6,17 +6,35 @@ use std::path::PathBuf;
 use tracing::{info, warn};
 
 use crate::break_window::BreakView;
-use crate::logic::{DailyLimitScreen, DayStatistics, Environment};
+use crate::logic::{Core, DailyLimitScreen, Environment, ToastButton};
 use crate::storage::app_folder;
 use crate::{App, statistics_store, with_app};
 
-/// Today's record from an earlier run, to continue it.
-pub(crate) fn saved_today(os: &impl Environment) -> Option<DayStatistics> {
-    let path = app_folder()?.join("statistics.json");
+/// Continues today's record from an earlier run, and the skip budget from the Long break
+/// outcomes of the days before it.
+pub(crate) fn restore_statistics(core: &mut Core, os: &impl Environment) {
+    let Some(path) = app_folder().map(|folder| folder.join("statistics.json")) else {
+        return;
+    };
     let today = os.day();
-    statistics_store::load(&path)
+    let mut records = statistics_store::load(&path);
+    let earlier: Vec<_> = records
+        .iter()
+        .filter(|record| record.day < today)
+        .flat_map(|record| record.long_breaks.iter().copied())
+        .collect();
+    core.restore_long_breaks(&earlier);
+    if let Some(index) = records.iter().position(|record| record.day == today) {
+        core.restore_statistics(records.swap_remove(index));
+    }
+}
+
+/// Toast buttons as the (label, command) pairs that `platform::toast::show` takes.
+pub(crate) fn toast_buttons(buttons: Vec<ToastButton>) -> Vec<(String, String)> {
+    buttons
         .into_iter()
-        .find(|record| record.day == today)
+        .map(|button| (button.label, button.command.to_owned()))
+        .collect()
 }
 
 impl App {
@@ -74,7 +92,7 @@ impl App {
             });
         };
         info!("daily limit reminder");
-        match BreakView::open(limit.screen, self.core.settings(), on_button, || {}) {
+        match BreakView::open(limit.screen, None, self.core.settings(), on_button, || {}) {
             Ok(view) => {
                 view.show_still(&limit.number, &limit.caption);
                 self.limit_view = Some(view);

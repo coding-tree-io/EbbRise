@@ -1,6 +1,7 @@
 //! The app's behaviour without Windows: signals and menu choices go in with the time,
 //! toasts and the next wake-up come out. `main.rs` only connects this to the OS.
 
+mod adherence;
 mod announce;
 mod break_screen;
 mod command;
@@ -11,31 +12,27 @@ mod statistics;
 mod status;
 mod usage;
 
+pub use announce::{Toast, ToastButton};
 use announce::{sound, toast};
 
-use breaks::{BreakTime, BreaksPlanner, Event};
+use breaks::{BreaksPlanner, Event};
 use fastrand::Rng;
 use i18n::Translator;
 use ideas::{BreakIdea, Ideas};
 use platform::Signal;
 use settings::Settings;
 
+pub use adherence::BudgetView;
 pub use break_screen::{BreakButton, BreakScreen, countdown, idea_shown, ring_commands};
 pub use menu::{MenuAction, MenuEntry};
 pub use settings_form::{BreakForm, SettingsForm, UsageForm};
 pub use statistics::day_range;
-pub use statistics::{BreakCounts, DayStatistics};
+pub use statistics::{BreakCounts, DayStatistics, LongOutcome, SkipReason};
 pub use usage::DailyLimitScreen;
 
 const FOCUS_ASSIST_UNSUPPORTED: i32 = -1;
 /// The sound name that means "play nothing".
 pub const SILENCE: &str = "silence";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Toast {
-    pub title: String,
-    pub text: String,
-}
 
 /// What the app carries out after a signal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,12 +71,16 @@ pub trait Environment {
     fn running_processes(&self) -> Option<Vec<String>>;
     /// Whether a full-screen application or presentation is active; None on failure.
     fn full_screen_busy(&self) -> Option<bool>;
+    /// Whether a media session (a video, music) is playing; None on failure.
+    fn media_playing(&self) -> Option<bool>;
     /// Milliseconds until the configured morning; `None` when there is no morning time.
     fn until_morning(&self, settings: &Settings) -> Option<i64>;
     /// Today as `YYYY-MM-DD`, where a day starts at 04:00 local time.
     fn day(&self) -> String;
     /// Wall-clock time, ms since the Unix epoch.
     fn wall_ms(&self) -> i64;
+    /// A wall-clock time as the local `HH:MM`.
+    fn clock(&self, wall_ms: i64) -> String;
     /// Ms until the next day starts at 04:00 local time.
     fn until_day_boundary(&self) -> i64;
 }
@@ -103,6 +104,14 @@ pub struct Core {
     last_break: Option<LastBreak>,
     morning_target: Option<i64>,
     usage: usage::Usage,
+    /// Long break outcomes of earlier days, for the skip budget.
+    earlier_long: Vec<LongOutcome>,
+    /// The session is locked, so the user is away.
+    locked: bool,
+    /// When the skip budget ran out, wall-clock ms; `None` when not known, as after a restart.
+    mandatory_since: Option<i64>,
+    /// The due time of the mandatory break that the last notice announced.
+    mandatory_notice_for: Option<i64>,
 }
 
 impl Core {
@@ -124,6 +133,10 @@ impl Core {
             last_break: None,
             morning_target: None,
             usage,
+            earlier_long: Vec::new(),
+            locked: false,
+            mandatory_since: None,
+            mandatory_notice_for: None,
         }
     }
 
@@ -154,15 +167,18 @@ impl Core {
                 }
                 effects.extend(self.check_app_exclusion(now, os));
                 self.check_full_screen(now, os);
+                self.check_presence(now, idle, os);
                 effects.extend(self.run_due_steps(now));
+                effects.extend(self.check_mandatory_notice(now));
                 effects.extend(self.check_daily_limit(now));
                 return effects;
             }
-            Signal::Suspend | Signal::Lock => self.planner.suspend(now),
-            Signal::Resume | Signal::Unlock => {
+            Signal::Suspend => self.planner.suspend(now),
+            Signal::Resume => {
                 self.planner.wake(now);
                 self.recheck_morning_pause(now, os);
             }
+            Signal::Lock | Signal::Unlock => self.lock(signal == Signal::Lock, now, idle, os),
             Signal::SessionEnd => {}
             Signal::FocusAssist(value) => self.planner.focus_assist(now, value),
             Signal::Command(args) => {
@@ -209,18 +225,22 @@ impl Core {
     /// `on_time` is false when something other than the break's own time ended it.
     fn carry_out(&mut self, event: Event, on_time: bool) -> Vec<Effect> {
         self.usage.stats.record(&event, on_time);
+        if event == Event::FinishLongBreak && on_time {
+            self.record_long_outcome(LongOutcome::Taken, None);
+        }
         let window = match event {
             Event::StartMiniBreak | Event::StartLongBreak => {
                 let long = event == Event::StartLongBreak;
                 let idea = self.take_idea(long);
-                Some(Effect::ShowBreak(BreakScreen::new(&self.words, long, idea)))
+                Some(Effect::ShowBreak(self.break_screen(long, idea)))
             }
             Event::FinishMiniBreak | Event::FinishLongBreak => Some(Effect::CloseBreak),
             // The window stays and offers Finish (BreakTime::awaiting_finish).
             _ => None,
         };
         let sound = sound(self.settings(), &event, on_time).map(Effect::Sound);
-        let toast = toast(&self.words, self.settings(), &event).map(Effect::Toast);
+        let toast = toast(&self.words, self.settings(), &event)
+            .map(|toast| Effect::Toast(self.with_buttons(&event, toast)));
         let media = match event {
             Event::StartMiniBreak | Event::StartLongBreak
                 if self.settings().pause_media_during_breaks =>
@@ -241,44 +261,6 @@ impl Core {
             .chain(window)
             .chain(sound)
             .collect()
-    }
-
-    /// The running break for the break window; `None` outside a break.
-    pub fn break_time(&self, now: i64) -> Option<BreakTime> {
-        self.planner.break_time(now)
-    }
-
-    /// Holds or resumes the running countdown based on time since input, in ms.
-    pub fn watch_break_activity(&mut self, now: i64, idle: i64) -> bool {
-        self.planner.break_activity(now, idle)
-    }
-
-    /// A break window button. Skip ends the break without its end sound, as upstream.
-    pub fn on_break_button(&mut self, button: BreakButton, now: i64) -> Vec<Effect> {
-        let Some(time) = self.planner.break_time(now) else {
-            return Vec::new();
-        };
-        let offered = match button {
-            BreakButton::Postpone => time.may_postpone,
-            BreakButton::Skip => time.may_skip,
-            BreakButton::Finish => time.awaiting_finish,
-        };
-        if !offered {
-            return Vec::new();
-        }
-        if button == BreakButton::Postpone {
-            self.usage.stats.postponed(time.long);
-            self.planner.postpone(now);
-            let mut effects = vec![Effect::CloseBreak];
-            if std::mem::take(&mut self.media_paused) {
-                effects.push(Effect::ResumeMedia);
-            }
-            return effects;
-        }
-        match self.planner.finish_break(now) {
-            Some(event) => self.carry_out(event, button == BreakButton::Finish),
-            None => Vec::new(),
-        }
     }
 
     /// The words for a starting break: the `mini` or `long` command's words, else the next idea.
@@ -316,6 +298,7 @@ impl Core {
         let active_time_on =
             settings.count_active_time_only && !self.settings().count_active_time_only;
         self.planner.set_settings(settings, now);
+        self.sync_mandatory();
         if !self.settings().no_breaks_in_full_screen {
             self.full_screen_check_at = None;
             self.planner.full_screen(now, false);
@@ -383,6 +366,8 @@ mod tests {
         window_open: bool,
         /// (time, sound name) for each sound.
         sounds: Vec<(i64, String)>,
+        /// Button labels of the last toast.
+        buttons: Vec<String>,
     }
 
     #[derive(Default)]
@@ -397,12 +382,16 @@ mod tests {
         full_screen_reads: std::cell::Cell<usize>,
         wall_ms: i64,
         boundary_ms: Option<i64>,
+        media_playing: bool,
     }
 
     impl Environment for FakeOs {
         fn full_screen_busy(&self) -> Option<bool> {
             self.full_screen_reads.set(self.full_screen_reads.get() + 1);
             Some(self.full_screen)
+        }
+        fn media_playing(&self) -> Option<bool> {
+            Some(self.media_playing)
         }
         fn running_processes(&self) -> Option<Vec<String>> {
             self.process_reads.set(self.process_reads.get() + 1);
@@ -423,6 +412,10 @@ mod tests {
         }
         fn wall_ms(&self) -> i64 {
             self.wall_ms
+        }
+        fn clock(&self, wall_ms: i64) -> String {
+            let minutes = wall_ms / 60_000;
+            format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
         }
         fn until_day_boundary(&self) -> i64 {
             self.boundary_ms.unwrap_or(86_400_000)
@@ -446,6 +439,7 @@ mod tests {
                 last_text: String::new(),
                 window_open: false,
                 sounds: Vec::new(),
+                buttons: Vec::new(),
             }
         }
 
@@ -479,6 +473,7 @@ mod tests {
                 Effect::Toast(toast) => {
                     self.log.push((self.now, toast.title));
                     self.last_text = toast.text;
+                    self.buttons = toast.buttons.into_iter().map(|b| b.label).collect();
                 }
                 Effect::Sound(name) => self.sounds.push((self.now, name)),
                 Effect::ShowBreak(screen) => {
@@ -500,7 +495,7 @@ mod tests {
         }
 
         fn press(&mut self, button: BreakButton) {
-            for effect in self.core.on_break_button(button, self.now) {
+            for effect in self.core.on_break_button(button, self.now, &self.os) {
                 self.record(effect);
             }
         }
@@ -604,7 +599,10 @@ mod tests {
 
     #[test]
     fn media_resumes_after_postpone_skip_and_exclusion() {
-        for (button, postpone) in [(BreakButton::Postpone, true), (BreakButton::Skip, false)] {
+        for (button, postpone) in [
+            (BreakButton::Postpone, true),
+            (BreakButton::Skip(None), false),
+        ] {
             let settings = Settings::from_json(&format!(r#"{{"miniBreakInterval":1000,"miniBreakDuration":10000,"miniBreakNotification":false,"longBreak":false,"naturalBreaks":false,"pauseMediaDuringBreaks":true,"miniBreakPostpone":{postpone}}}"#)).unwrap();
             let mut core = Core::new(settings, 0, Some(0));
             let os = FakeOs::default();
@@ -613,7 +611,7 @@ mod tests {
                     .contains(&Effect::PauseMedia)
             );
             assert!(
-                core.on_break_button(button, 1001)
+                core.on_break_button(button, 1001, &os)
                     .contains(&Effect::ResumeMedia)
             );
         }
@@ -890,7 +888,7 @@ Next Long break in about 2 minutes"
     fn postpone_and_skip_close_the_window_only_when_offered() {
         let mut sim = Sim::new(r#","miniBreakPostpone":true,"miniBreakAudio":"wind-chime""#);
         sim.run_until(31_000);
-        sim.press(BreakButton::Skip);
+        sim.press(BreakButton::Skip(None));
         assert!(sim.window_open, "no skip while postponing is offered");
         sim.press(BreakButton::Postpone);
         assert!(!sim.window_open && !sim.core.planner.in_break());
@@ -899,7 +897,7 @@ Next Long break in about 2 minutes"
         sim.run_until(31_000);
         sim.press(BreakButton::Finish);
         assert!(sim.window_open, "finish waits for the end of the time");
-        sim.press(BreakButton::Skip);
+        sim.press(BreakButton::Skip(None));
         assert!(!sim.window_open);
         assert!(sim.sounds.is_empty(), "skip plays no end sound");
     }
@@ -1144,5 +1142,142 @@ Next Long break in about 2 minutes"
         assert!(restarted.take_log().is_empty());
         restarted.run_until(40_000);
         assert_eq!(restarted.take_log().len(), 1);
+    }
+
+    /// The owner's settings: a 3 min Long break every 45 min, one 5 min postpone.
+    const LONG_ONLY: &str = r#","miniBreak":false,"longBreakEvery":2700000,"longBreakDuration":180000,
+        "longBreakNotificationInterval":30000,"naturalBreaks":false,"longBreakPostpone":true,
+        "longBreakPostponeTime":300000,"longBreakPostponesLimit":1"#;
+
+    #[test]
+    fn no_break_starts_while_the_user_is_away_unless_they_watch_something() {
+        let quiet = r#","naturalBreaks":false,"miniBreakNotification":false,"longBreak":false"#;
+        let mut sim = Sim::new(quiet);
+        sim.away_since = Some(0);
+        sim.run_until(HOUR_MS);
+        let breaks = sim.take_log();
+        assert!(
+            breaks.last().unwrap().0 <= 600_000,
+            "dozing ends after 10 min"
+        );
+        sim.away_since = None;
+        sim.run_until(HOUR_MS + 40_000);
+        let back = sim.take_log();
+        assert_eq!(back.len(), 1, "a new cycle starts on return: {back:?}");
+        assert!(back[0].0 >= HOUR_MS + 30_000);
+
+        let mut watching = Sim::new(quiet);
+        watching.os.media_playing = true;
+        watching.away_since = Some(0);
+        watching.run_until(HOUR_MS);
+        let last = watching.take_log().last().unwrap().0;
+        assert!(
+            (2_000_000..=2_700_000).contains(&last),
+            "watching ends after 45 min: {last}"
+        );
+    }
+
+    #[test]
+    fn the_long_break_warning_offers_start_now_and_one_postpone() {
+        let mut sim = Sim::new(LONG_ONLY);
+        sim.run_until(2_670_000);
+        assert_eq!(sim.buttons, ["Start now", "In 5 minutes"]);
+        sim.run_until(2_675_000);
+        sim.command(&["postpone"]);
+        sim.run_until(2_700_000);
+        assert!(!sim.window_open, "postponed");
+        assert_eq!(sim.core.today_statistics(sim.now).long.postponed, 1);
+        sim.run_until(2_945_000);
+        assert_eq!(sim.buttons, ["Start now"], "the postpone limit is used");
+        sim.command(&["long"]);
+        sim.run_until(2_946_000);
+        assert!(sim.window_open);
+    }
+
+    /// Skips the first two Long breaks a minute in, at 15:00 on the wall clock.
+    fn skip_twice(sim: &mut Sim) {
+        sim.os.wall_ms = 15 * HOUR_MS;
+        for start in [2_700_000, 5_460_000] {
+            sim.run_until(start + 60_000);
+            assert!(sim.window_open);
+            if start == 5_460_000 {
+                let view = sim.core.budget_view(sim.now, &sim.os).unwrap();
+                assert!(view.last_skip && !view.mandatory);
+                assert_eq!(
+                    view.label,
+                    "Last 2 breaks: 0 taken, 1 skipped · 1 skip left"
+                );
+            }
+            sim.press(BreakButton::Skip(SkipReason::from_index(1)));
+            assert!(!sim.window_open);
+        }
+    }
+
+    #[test]
+    fn starting_the_mandatory_break_yourself_gives_no_notice() {
+        let mut sim = Sim::new(LONG_ONLY);
+        skip_twice(&mut sim);
+        sim.run_until(sim.now + 60_000);
+        sim.take_log();
+        sim.command(&["long"]);
+        sim.run_until(sim.now + 5_000);
+        let shown: Vec<_> = sim.take_log().into_iter().map(|(_, text)| text).collect();
+        assert_eq!(shown, ["Mandatory break"]);
+    }
+
+    #[test]
+    fn two_skips_make_the_next_long_break_mandatory_and_announced() {
+        let mut sim = Sim::new(LONG_ONLY);
+        skip_twice(&mut sim);
+        assert_eq!(sim.core.skip_budget().left, 0);
+        assert!(status(&sim.core, sim.now).contains("The next Long break is mandatory"));
+        sim.take_log();
+        sim.run_until(8_190_000);
+        assert_eq!(
+            sim.take_log(),
+            log(&[
+                (7_620_000, "Mandatory Long break in 10 minutes"),
+                (8_190_000, "Long break in 30 seconds")
+            ])
+        );
+        assert_eq!(
+            sim.buttons,
+            ["Start now"],
+            "no postpone before a mandatory break"
+        );
+        sim.run_until(8_221_000);
+        assert_eq!(sim.take_log(), log(&[(8_220_000, "Mandatory break")]));
+        let time = sim.core.break_time(sim.now).unwrap();
+        assert!(time.mandatory && !time.may_skip && !time.may_postpone);
+        let view = sim.core.budget_view(sim.now, &sim.os).unwrap();
+        assert_eq!(
+            view.label,
+            "Last 3 breaks: 0 taken, 2 skipped · no skips left until 18:12"
+        );
+        assert!(
+            view.mandatory_text
+                .starts_with("Announced at 15:00, when the skips ran out.")
+        );
+        sim.run_until(8_400_000);
+        assert!(!sim.window_open);
+        let today = sim.core.today_statistics(sim.now);
+        use LongOutcome::{Skipped, Taken};
+        assert_eq!(today.long_breaks, [Skipped, Skipped, Taken]);
+        assert_eq!(today.skip_reasons.mid_thought, 2);
+        assert!(
+            sim.core.skip_budget().mandatory(),
+            "both skips are still in the window"
+        );
+    }
+
+    #[test]
+    fn the_budget_continues_from_earlier_days_and_lock_is_no_skip() {
+        let mut sim = Sim::new(LONG_ONLY);
+        sim.core
+            .restore_long_breaks(&[LongOutcome::Skipped, LongOutcome::Skipped]);
+        assert!(status(&sim.core, 0).contains("mandatory"));
+        sim.run_until(2_701_000);
+        sim.signal(Signal::Lock);
+        assert!(sim.core.today_statistics(sim.now).long_breaks.is_empty());
     }
 }

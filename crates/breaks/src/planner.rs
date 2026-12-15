@@ -1,6 +1,7 @@
 use crate::{Settings, can_postpone};
 
 mod active_time;
+mod adherence;
 mod break_time;
 mod holds;
 mod settings_change;
@@ -65,6 +66,10 @@ pub struct BreaksPlanner {
     away: bool,
     exclusion: bool,
     suspended: bool,
+    /// The user is away (ADR 0003, decision 1): no break starts.
+    absent: bool,
+    /// The next or running Long break may not be postponed or skipped (the skip budget is used).
+    mandatory: bool,
     next: Event,
     /// When the current wait for a break started.
     wait_start: i64,
@@ -94,6 +99,8 @@ impl BreaksPlanner {
             away: false,
             exclusion: false,
             suspended: false,
+            absent: false,
+            mandatory: false,
             next: Event::StartMiniBreak,
             wait_start: now,
             idle_since: None,
@@ -184,6 +191,7 @@ impl BreaksPlanner {
             return false;
         };
         if self.deadline.is_none()
+            || (self.mandatory && rule.start == Event::StartLongBreak)
             || self.postpones >= rule.limit
             || !can_postpone(rule.enabled, self.passed_percent(now), rule.percent)
         {
@@ -331,7 +339,7 @@ impl BreaksPlanner {
         self.delay = at - now;
         self.next = start;
         self.add_notification();
-        if self.dnd() || self.exclusion || self.away {
+        if self.dnd() || self.exclusion || self.away || self.absent {
             self.deadline = None;
         }
         self.hold_if_idle(now);

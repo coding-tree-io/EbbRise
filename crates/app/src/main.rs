@@ -109,9 +109,7 @@ fn main() {
     let signals =
         SignalWindow::new(|signal| with_app(|app| app.on_signal(signal))).expect("signal window");
     let mut core = Core::new(settings, awake_ms(), signals.focus_assist);
-    if let Some(today) = usage_views::saved_today(&Windows) {
-        core.restore_statistics(today);
-    }
+    usage_views::restore_statistics(&mut core, &Windows);
 
     let tray = TrayIconBuilder::new()
         .with_tooltip(core.words().text("main.toolTipHeader"))
@@ -204,7 +202,7 @@ impl App {
 
     fn on_break_button(&mut self, button: BreakButton) {
         info!(?button, "break button");
-        let effects = self.core.on_break_button(button, awake_ms());
+        let effects = self.core.on_break_button(button, awake_ms(), &Windows);
         self.carry_out(effects);
         self.save_statistics();
         self.rearm_timer_and_refresh_tray();
@@ -215,11 +213,13 @@ impl App {
             match effect {
                 Effect::Toast(toast) => {
                     info!(title = %toast.title, "toast");
+                    let buttons = usage_views::toast_buttons(toast.buttons);
                     toast::show(
                         APP_ID,
                         &toast.title,
                         &toast.text,
                         self.core.settings().silent_notifications,
+                        &buttons,
                     );
                 }
                 Effect::Sound(name) => self.play(&name),
@@ -246,7 +246,8 @@ impl App {
         self.close_break();
         let on_button = |button| with_app(move |app| app.on_break_button(button));
         let on_tick = || with_app(App::refresh_break);
-        match BreakView::open(screen, self.core.settings(), on_button, on_tick) {
+        let budget = self.core.budget_view(awake_ms(), &Windows);
+        match BreakView::open(screen, budget, self.core.settings(), on_button, on_tick) {
             Ok(view) => self.break_view = Some(view),
             Err(error) => error!(%error, "break window failed"),
         }

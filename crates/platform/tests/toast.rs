@@ -23,7 +23,7 @@ fn toast_reaches_windows_notification_history() {
     while count == 0 && Instant::now() < end {
         // Resend every 3 s: the first toast after registration can be dropped (ADR 0001, R2).
         if Instant::now() >= next_send {
-            toast::show(APP_ID, "Stretch test", "Automated check", true);
+            toast::show(APP_ID, "Stretch test", "Automated check", true, &[]);
             sent += 1;
             next_send += Duration::from_secs(3);
         }

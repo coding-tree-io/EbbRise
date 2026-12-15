@@ -109,17 +109,18 @@ pub(super) fn tray_menu(planner: &BreaksPlanner, words: &Translator, now: i64) -
         menu.push(MenuEntry::Separator);
     }
     let held = planner.dnd() || planner.excluded();
-    if !(planner.paused() || held) && (s.mini_break || s.long_break) {
-        let mut entries = Vec::new();
-        if s.mini_break {
-            entries.push(item(MenuAction::SkipToMini, "main.toMiniBreak"));
-        }
-        if s.long_break {
-            entries.push(item(MenuAction::SkipToLong, "main.toLongBreak"));
-        }
+    let waiting = !(planner.paused() || held || planner.in_break());
+    if waiting && s.long_break {
+        // Starting a Long break yourself (ADR 0003, decision 5). English only.
+        menu.push(MenuEntry::Item {
+            label: "Take a Long break now".to_owned(),
+            action: MenuAction::SkipToLong,
+        });
+    }
+    if waiting && s.mini_break {
         menu.push(MenuEntry::Submenu {
             label: words.text("main.skipToTheNext"),
-            entries,
+            entries: vec![item(MenuAction::SkipToMini, "main.toMiniBreak")],
         });
     }
     if planner.paused() {
@@ -222,7 +223,8 @@ mod tests {
                 "Next Mini break in about 10 minutes",
                 "Next Long break in about 30 minutes",
                 "-",
-                "Skip to the next [Mini break, Long break]",
+                "Take a Long break now",
+                "Skip to the next [Mini break]",
                 "Pause breaks [30 minutes, 2 hours, Until morning, -, Indefinitely]",
                 "Reset breaks",
                 "-",

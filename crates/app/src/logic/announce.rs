@@ -4,7 +4,21 @@ use breaks::Event;
 use i18n::Translator;
 use settings::Settings;
 
-use super::{SILENCE, Toast};
+use super::SILENCE;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    pub title: String,
+    pub text: String,
+    pub buttons: Vec<ToastButton>,
+}
+
+/// A toast button: a click sends `command` to the app, as `ebbrise <command>` would.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToastButton {
+    pub label: String,
+    pub command: &'static str,
+}
 
 /// The start sound when a break starts, and the end sound when it ends on time.
 pub(super) fn sound(s: &Settings, event: &Event, on_time: bool) -> Option<String> {
@@ -46,5 +60,9 @@ pub(super) fn toast(words: &Translator, s: &Settings, event: &Event) -> Option<T
         | Event::MiniBreakTakenNaturally
         | Event::LongBreakTakenNaturally => return None,
     };
-    Some(Toast { title, text })
+    Some(Toast {
+        title,
+        text,
+        buttons: Vec::new(),
+    })
 }

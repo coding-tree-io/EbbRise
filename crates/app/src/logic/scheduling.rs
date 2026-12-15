@@ -103,6 +103,8 @@ impl Core {
             exclusion_check,
             usage,
             full_screen_check,
+            self.presence_wake(idle),
+            self.mandatory_notice_wake(now),
         ]
         .into_iter()
         .flatten()

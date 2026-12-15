@@ -20,6 +20,66 @@ pub struct BreakCounts {
     pub postponed: u32,
 }
 
+/// How a Long break that started while the user was present ended (ADR 0003, decision 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LongOutcome {
+    /// It ran to its end with no input, or the user finished it.
+    Taken,
+    Skipped,
+}
+
+/// Why the user skipped a break: the four choices of the break window, in their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    InAMeeting,
+    MidThought,
+    JustMoved,
+    NoReason,
+}
+
+impl SkipReason {
+    /// The break window's labels, in the order of [`Self::from_index`].
+    pub const LABELS: [&str; 4] = ["In a meeting", "Mid-thought", "I just moved", "No reason"];
+
+    /// The reason at `index` of [`Self::LABELS`].
+    pub fn from_index(index: i32) -> Option<Self> {
+        [
+            Self::InAMeeting,
+            Self::MidThought,
+            Self::JustMoved,
+            Self::NoReason,
+        ]
+        .get(usize::try_from(index).ok()?)
+        .copied()
+    }
+}
+
+/// How often each [`SkipReason`] was chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SkipReasons {
+    pub in_a_meeting: u32,
+    pub mid_thought: u32,
+    pub just_moved: u32,
+    pub no_reason: u32,
+}
+
+impl SkipReasons {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn count(&mut self, reason: SkipReason) {
+        *match reason {
+            SkipReason::InAMeeting => &mut self.in_a_meeting,
+            SkipReason::MidThought => &mut self.mid_thought,
+            SkipReason::JustMoved => &mut self.just_moved,
+            SkipReason::NoReason => &mut self.no_reason,
+        } += 1;
+    }
+}
+
 /// One day's record in `statistics.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -37,6 +97,12 @@ pub struct DayStatistics {
     /// Active-time threshold after postponing the daily limit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daily_limit_postponed_until: Option<i64>,
+    /// The outcome of each Long break the user was present for, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub long_breaks: Vec<LongOutcome>,
+    /// Why breaks were skipped.
+    #[serde(skip_serializing_if = "SkipReasons::is_empty")]
+    pub skip_reasons: SkipReasons,
 }
 
 /// Returns each day in the inclusive range, with empty records for missing days.
@@ -148,6 +214,16 @@ impl Statistics {
         });
     }
 
+    /// Adds the outcome of a Long break the user was present for.
+    pub fn long_outcome(&mut self, outcome: LongOutcome) {
+        self.today_mut().long_breaks.push(outcome);
+    }
+
+    /// Counts the reason the user gave for a skip.
+    pub fn skip_reason(&mut self, reason: SkipReason) {
+        self.today_mut().skip_reasons.count(reason);
+    }
+
     pub fn postponed(&mut self, long: bool) {
         let today = self.today_mut();
         let counts = if long {
@@ -211,6 +287,24 @@ mod tests {
                 .unwrap()
                 .contains("dailyLimitPostponedUntil")
         );
+    }
+
+    #[test]
+    fn outcomes_and_reasons_are_saved_only_when_present() {
+        let mut stats = Statistics::new("2026-12-15", None);
+        let empty = serde_json::to_string(stats.today()).unwrap();
+        assert!(!empty.contains("longBreaks") && !empty.contains("skipReasons"));
+        stats.long_outcome(LongOutcome::Taken);
+        stats.long_outcome(LongOutcome::Skipped);
+        stats.skip_reason(SkipReason::from_index(1).unwrap());
+        assert_eq!(SkipReason::from_index(4), None);
+        let json = serde_json::to_string(stats.today()).unwrap();
+        assert!(
+            json.contains(r#""longBreaks":["taken","skipped"]"#),
+            "{json}"
+        );
+        let back: DayStatistics = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.skip_reasons.mid_thought, 1);
     }
 
     #[test]
