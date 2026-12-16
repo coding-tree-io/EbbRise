@@ -6,6 +6,8 @@ New texts are in English only until translations catch up.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-16
+
 ### Fixed
 
 - **Breaks stopped after 10 minutes in 0.8.0:** EbbRise had not seen mouse and keyboard input since 0.7.1, because the window toolkit took that input away from it at start. 0.8.0 then took you for away and held every break. EbbRise now takes the input back. Active time in Statistics, natural breaks and the daily limit count again. Active time recorded from 0.7.1 up to this fix is too low.
@@ -142,6 +144,7 @@ New features from Workrave, written from a clean-room spec. All but statistics a
 
 First release of EbbRise: break reminders for Windows 10 and 11, a native Rust and Slint port of Stretchly. Stretchly settings are imported on the first start.
 
+[0.8.1]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.8.1
 [0.8.0]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.8.0
 [0.7.2]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.2
 [0.7.1]: https://github.com/coding-tree-io/EbbRise/releases/tag/v0.7.1
