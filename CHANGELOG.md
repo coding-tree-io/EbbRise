@@ -6,6 +6,10 @@ New texts are in English only until translations catch up.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Breaks stopped after 10 minutes in 0.8.0:** EbbRise had not seen mouse and keyboard input since 0.7.1, because the window toolkit took that input away from it at start. 0.8.0 then took you for away and held every break. EbbRise now takes the input back. Active time in Statistics, natural breaks and the daily limit count again. Active time recorded from 0.7.1 up to this fix is too low.
+
 ## [0.8.0] - 2026-12-15
 
 Breaks that are harder to skip by reflex: a skip budget, mandatory Long breaks, skip reasons and the skip rate in Statistics.

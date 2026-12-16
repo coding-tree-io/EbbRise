@@ -12,6 +12,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEEVENTF_MOVE,
     MOUSEINPUT, SendInput, VK_F24,
 };
+use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_DEVNOTIFY, RegisterRawInputDevices};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 type Received = Rc<RefCell<Vec<(Signal, Instant)>>>;
@@ -165,6 +166,56 @@ fn clocks_follow_real_time_and_real_input() {
     assert_eq!(unsafe { SendInput(&[input], size_of::<INPUT>() as i32) }, 1);
     pump(Duration::from_millis(10));
     assert!(idle_ms() < 50, "idle reset by key: {} ms", idle_ms());
+}
+
+/// Slint's winit event loop registers its own window for mouse and keyboard Raw Input after
+/// the signal window does; Windows keeps only the last registration per process.
+#[test]
+fn input_still_counts_after_another_window_takes_raw_input() {
+    let _guard = SIGNAL_WINDOW.lock().unwrap();
+    let (_signals, _) = signal_window();
+    // SAFETY: a message-only STATIC window, as winit makes, registered as winit does.
+    unsafe {
+        let thief = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            windows::core::w!("STATIC"),
+            None,
+            WINDOW_STYLE::default(),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let devices = [2, 6].map(|usage| RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: usage,
+            dwFlags: RIDEV_DEVNOTIFY,
+            hwndTarget: thief,
+        });
+        RegisterRawInputDevices(&devices, size_of::<RAWINPUTDEVICE>() as u32).unwrap();
+    }
+    let _ = idle_ms();
+    pump(Duration::from_millis(100));
+    assert!(idle_ms() >= 80, "idle clock advanced: {} ms", idle_ms());
+
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_MOVE,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: one valid INPUT with its correct size.
+    assert_eq!(unsafe { SendInput(&[input], size_of::<INPUT>() as i32) }, 1);
+    pump(Duration::from_millis(10));
+    assert!(idle_ms() < 50, "idle reset by input: {} ms", idle_ms());
 }
 
 #[test]
